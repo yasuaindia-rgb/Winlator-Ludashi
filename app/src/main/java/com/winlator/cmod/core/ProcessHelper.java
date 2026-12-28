@@ -1,5 +1,7 @@
 package com.winlator.cmod.core;
 
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.os.Process;
 import android.util.Log;
 
@@ -14,6 +16,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +28,74 @@ public abstract class ProcessHelper {
     private static final byte SIGSTOP = 19;
     private static final byte SIGTERM = 15;
     private static final byte SIGKILL = 9;
+    private static volatile String nativeLibDir = null;
+
+    public static void initNativeLibDir(Context context) {
+        if (nativeLibDir != null || context == null) return;
+        try {
+            ApplicationInfo appInfo = context.getApplicationInfo();
+            if (appInfo != null && appInfo.nativeLibraryDir != null && !appInfo.nativeLibraryDir.isEmpty()) {
+                nativeLibDir = appInfo.nativeLibraryDir;
+                Log.d("ProcessHelper", "Initialized nativeLibDir: " + nativeLibDir);
+            }
+        }
+        catch (Exception e) {
+            Log.e("ProcessHelper", "Failed to initialize nativeLibDir", e);
+        }
+    }
+
+    private static String resolveExecutablePath(String cmd, Map<String, String> envSnapshot) {
+        if (cmd == null || cmd.isEmpty()) return null;
+        if (cmd.contains("/")) return cmd;
+
+        String[] pathSources = {
+            envSnapshot != null ? envSnapshot.get("PATH") : null,
+            System.getenv("PATH")
+        };
+        for (String pathEnv : pathSources) {
+            if (pathEnv == null || pathEnv.isEmpty()) continue;
+            for (String dir : pathEnv.split(File.pathSeparator)) {
+                if (dir == null || dir.isEmpty()) continue;
+                File candidate = new File(dir, cmd);
+                if (candidate.isFile() && candidate.canExecute()) {
+                    return candidate.getAbsolutePath();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String[] wrapWithSubreaper(String[] splitCommand, Map<String, String> envSnapshot) {
+        if (splitCommand == null || splitCommand.length == 0) return splitCommand;
+        String libDir = nativeLibDir;
+        if (libDir == null || libDir.isEmpty()) return splitCommand;
+
+        File subreaper = new File(libDir, "libsubreaper.so");
+        if (!subreaper.isFile() || !subreaper.canExecute()) return splitCommand;
+
+        String cmd0 = splitCommand[0];
+        if (cmd0 == null || cmd0.isEmpty()) return splitCommand;
+
+        String lowerCmd0 = cmd0.toLowerCase(Locale.ENGLISH);
+        if (lowerCmd0.contains("pulseaudio") || lowerCmd0.endsWith("libsubreaper.so")) {
+            return splitCommand;
+        }
+
+        String resolvedExec = resolveExecutablePath(cmd0, envSnapshot);
+        if (resolvedExec == null) {
+            Log.w("ProcessHelper", "Skip subreaper: unable to resolve executable path for " + cmd0);
+            return splitCommand;
+        }
+
+        String[] wrapped = new String[splitCommand.length + 1];
+        wrapped[0] = subreaper.getAbsolutePath();
+        wrapped[1] = resolvedExec;
+        if (splitCommand.length > 1) {
+            System.arraycopy(splitCommand, 1, wrapped, 2, splitCommand.length - 1);
+        }
+        Log.d("ProcessHelper", "Wrapped command with subreaper: " + Arrays.toString(wrapped));
+        return wrapped;
+    }
 
     public static void suspendProcess(int pid) {
         Process.sendSignal(pid, SIGSTOP);
@@ -93,6 +164,7 @@ public abstract class ProcessHelper {
             Log.d("ProcessHelper", "Splitting command: " + command);
             String[] splitCommand = splitCommand(command);
             Log.d("ProcessHelper", "Split command result: " + Arrays.toString(splitCommand));
+            splitCommand = wrapWithSubreaper(splitCommand, envSnapshot);
             Log.d("ProcessHelper", "Starting process...");
             ProcessBuilder pb = new ProcessBuilder(splitCommand);
             pb.directory(workingDir);
