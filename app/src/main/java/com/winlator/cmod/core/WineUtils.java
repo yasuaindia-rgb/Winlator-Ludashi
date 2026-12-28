@@ -246,7 +246,7 @@ public abstract class WineUtils {
         final String[] services = {
             "BITS:3", "Eventlog:2", "FontCache:3", "FontCache3.0.0.0:3",
             "HTTP:3", "LanmanServer:3", "MountMgr:2", "MSIServer:3",
-            "Ndis:2", "nsiproxy:2", "PlugPlay:2", "RpcSs:3",
+            "Ndis:2", "nsiproxy:2", "PlugPlay:2", "RpcSs:2",
             "scardsvr:3", "Schedule:3", "SharedGpuResources:2",
             "Spooler:3", "StiSvc:3", "TermService:3",
             "TrkWks:3", "W32Time:3", "winebus:2", "winehid:2",
@@ -265,8 +265,9 @@ public abstract class WineUtils {
         for (String service : services) {
             String name = service.substring(0, service.indexOf(':'));
             int value = Character.getNumericValue(service.charAt(service.length() - 1));
-            boolean controller = name.equals("winebus") || name.equals("winehid")
-                    || name.equals("PlugPlay") || name.equals("MountMgr");
+                boolean controller = name.equals("winebus") || name.equals("winehid")
+                    || name.equals("PlugPlay") || name.equals("MountMgr")
+                    || name.equals("RpcSs");
             boolean network = name.equals("Ndis") || name.equals("nsiproxy");
             if (essential || aggressive) {
                 if (!controller && !(essential && network)) value = 4;
