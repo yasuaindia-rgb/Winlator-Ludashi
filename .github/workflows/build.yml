@@ -104,10 +104,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: cmod,    appId: com.winlator.cmod,     suffix: "" }
+          #- { name: cmod,    appId: com.winlator.cmod,     suffix: "" }
           # Bo dau # o dong duoi (va them # o dong cmod) neu muon cai song song khong go ban goc:
           # - { name: vanilla, appId: com.winlator.vanilla,  suffix: "-vanilla" }
-          # - { name: ludashi, appId: com.ludashi.benchmark, suffix: "-ludashi" }
+           - { name: ludashi, appId: com.ludashi.benchmark, suffix: "-ludashi" }
           # - { name: pubg,    appId: com.tencent.ig,        suffix: "-pubg" }
     steps:
       - name: Checkout the test branch
