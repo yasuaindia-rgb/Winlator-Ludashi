@@ -5,6 +5,7 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.WineInfo;
 
 import java.io.File;
@@ -34,6 +35,7 @@ public class ImageFs {
     }
 
     public static ImageFs find(Context context) {
+        ProcessHelper.initNativeLibDir(context);
         return new ImageFs(new File(context.getFilesDir(), "imagefs"));
     }
 
