@@ -93,8 +93,7 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: python3 app/src/main/cpp/winlator/tests/test_fakeinput_wait.py
       - name: Test magnifier pan
-        run: |
-          python3 app/src/main/scripts/test_magnifier_pan.py
+        run: python3 app/src/main/scripts/test_magnifier_pan.py
 
   android-apk:
     needs: native-tests
@@ -104,11 +103,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # - { name: cmod,    appId: com.winlator.cmod,     suffix: "" }
-          # Bo dau # o dong duoi (va them # o dong cmod) neu muon cai song song khong go ban goc:
-          # - { name: vanilla, appId: com.winlator.vanilla,  suffix: "-vanilla" }
           - { name: ludashi, appId: com.ludashi.benchmark, suffix: "-ludashi" }
-          # - { name: pubg,    appId: com.tencent.ig,        suffix: "-pubg" }
     steps:
       - name: Checkout the test branch
         uses: actions/checkout@v4
@@ -129,154 +124,76 @@ jobs:
           python3 - <<'PYFIX'
           import pathlib, re
 
-          def skip_str(s, i):
-              if s[i:i+3] == '"""':
-                  j = s.find('"""', i + 3)
-                  return len(s) if j == -1 else j + 3
-              q = s[i]
-              i += 1
-              while i < len(s):
-                  if s[i] == '\\':
-                      i += 2
-                  elif q == '"' and s[i:i+2] == '${':
-                      i += 2
-                      d = 1
-                      while i < len(s) and d > 0:
-                          if s[i] in ('"', "'"):
-                              i = skip_str(s, i)
-                          elif s[i] == '{':
-                              d += 1; i += 1
-                          elif s[i] == '}':
-                              d -= 1; i += 1
-                          else:
-                              i += 1
-                  elif s[i] == q:
-                      return i + 1
-                  else:
-                      i += 1
-              return i
-
-          def skip_ws_comments(s, i):
-              n = len(s)
-              while i < n:
-                  if s[i].isspace():
-                      i += 1
-                  elif s[i:i+2] == '//':
-                      j = s.find('\n', i)
-                      i = n if j == -1 else j + 1
-                  elif s[i:i+2] == '/*':
-                      j = s.find('*/', i + 2)
-                      i = n if j == -1 else j + 2
-                  else:
-                      break
-              return i
-
-          def find_matching_paren(s, open_idx):
-              n = len(s)
-              depth = 0
-              i = open_idx
-              while i < n:
-                  c = s[i]
-                  if c in ('"', "'"):
-                      i = skip_str(s, i)
-                  elif s[i:i+2] == '//':
-                      j = s.find('\n', i)
-                      i = n if j == -1 else j + 1
-                  elif s[i:i+2] == '/*':
-                      j = s.find('*/', i + 2)
-                      i = n if j == -1 else j + 2
-                  elif c == '(':
-                      depth += 1; i += 1
-                  elif c == ')':
-                      depth -= 1
-                      if depth == 0:
-                          return i
-                      i += 1
-                  else:
-                      i += 1
-              return -1
-
-          def split_top_args(arg_str):
-              args, start, depth, i, n = [], 0, 0, 0, len(arg_str)
-              while i < n:
-                  c = arg_str[i]
-                  if c in ('"', "'"):
-                      i = skip_str(arg_str, i)
-                  elif arg_str[i:i+2] == '//':
-                      j = arg_str.find('\n', i)
-                      i = n if j == -1 else j + 1
-                  elif arg_str[i:i+2] == '/*':
-                      j = arg_str.find('*/', i + 2)
-                      i = n if j == -1 else j + 2
-                  elif c in '([{':
-                      depth += 1; i += 1
-                  elif c in ')]}':
-                      depth -= 1; i += 1
-                  elif c == ',' and depth == 0:
-                      args.append((start, i))
-                      start = i + 1; i += 1
-                  else:
-                      i += 1
-              args.append((start, n))
-              return args
-
           def patch_kotlin(src):
               if 'androidx.compose.foundation.lazy' not in src:
                   return src, 0
-              pattern = re.compile(r'(?<![.\w])(items|itemsIndexed|item|stickyHeader)\s*\(')
-              out, last, patched = [], 0, 0
-              for m in pattern.finditer(src):
+              pat = re.compile(r'(?<![.\w])(items|itemsIndexed|item|stickyHeader)\s*\(')
+              out, last, n, patched = [], 0, len(src), 0
+              for m in pat.finditer(src):
                   if m.start() < last:
                       continue
-                  line_start = src.rfind('\n', 0, m.start()) + 1
-                  if src[line_start:m.start()].lstrip().startswith('//'):
+                  ls = src.rfind('\n', 0, m.start()) + 1
+                  if src[ls:m.start()].lstrip().startswith('//'):
                       continue
-                  open_idx = m.end() - 1
-                  close_idx = find_matching_paren(src, open_idx)
-                  if close_idx == -1:
+                  i, depth, args, start = m.end(), 1, [], m.end()
+                  while i < n and depth > 0:
+                      c = src[i]
+                      if c in ('"', "'"):
+                          q = '"""' if src[i:i+3] == '"""' else c
+                          i += len(q)
+                          while i < n:
+                              if q != '"""' and src[i] == '\\':
+                                  i += 2; continue
+                              if src[i:i+len(q)] == q:
+                                  i += len(q); break
+                              i += 1
+                      elif src[i:i+2] == '//':
+                          j = src.find('\n', i); i = n if j < 0 else j + 1
+                      elif src[i:i+2] == '/*':
+                          j = src.find('*/', i + 2); i = n if j < 0 else j + 2
+                      elif c in '([{':
+                          depth += 1; i += 1
+                      elif c in ')]}':
+                          depth -= 1
+                          if depth == 0:
+                              args.append((start, i)); break
+                          i += 1
+                      elif c == ',' and depth == 1:
+                          args.append((start, i)); start = i + 1; i += 1
+                      else:
+                          i += 1
+                  if depth != 0:
                       continue
-                  after = skip_ws_comments(src, close_idx + 1)
-                  args_str = src[open_idx + 1:close_idx]
-                  if not ((after < len(src) and src[after] == '{') or ('itemContent' in args_str)):
+                  close_idx = i
+                  j = close_idx + 1
+                  while j < n and src[j].isspace():
+                      j += 1
+                  if not ((j < n and src[j] == '{') or 'itemContent' in src[m.end():close_idx]):
                       continue
-                  fn = m.group(1)
-                  spans = split_top_args(args_str)
-                  new_parts, prev, changed = [], 0, False
-                  for idx, (a, b) in enumerate(spans):
-                      seg = args_str[a:b]
+                  fn, parts, prev, changed = m.group(1), [], m.end(), False
+                  for idx, (a, b) in enumerate(args):
+                      seg = src[a:b]
                       km = re.match(r'^(\s*key\s*=\s*)(.+?)(\s*)$', seg, re.S)
                       if km and km.group(2).strip() != 'null':
-                          new_parts.append(args_str[prev:a])
-                          new_parts.append(f'{km.group(1)}null{km.group(3)}')
+                          parts.append(src[prev:a] + km.group(1) + 'null' + km.group(3))
                           prev = b; changed = True; patched += 1
-                      elif idx == 0 and fn in ('item', 'stickyHeader'):
-                          pm = re.match(r'^(\s*)(.+?)(\s*)$', seg, re.S)
-                          if pm and pm.group(2) != 'null' and '=' not in pm.group(2) and not pm.group(2).startswith(('//', '/*')):
-                              new_parts.append(args_str[prev:a])
-                              new_parts.append(f'{pm.group(1)}null{pm.group(3)}')
-                              prev = b; changed = True; patched += 1
-                      elif idx == 1 and fn in ('items', 'itemsIndexed'):
-                          lm = re.match(r'^(\s*)(\{.+\}|[A-Za-z_][\w.]*\s*::\s*[A-Za-z_]\w*)(\s*)$', seg, re.S)
-                          if lm:
-                              new_parts.append(args_str[prev:a])
-                              new_parts.append(f'{lm.group(1)}null{lm.group(3)}')
-                              prev = b; changed = True; patched += 1
+                      elif idx == 1 and fn in ('items', 'itemsIndexed') and re.match(r'^\s*(\{.+\}|[A-Za-z_][\w.]*::[A-Za-z_]\w*)\s*$', seg, re.S):
+                          parts.append(src[prev:a] + ' null ')
+                          prev = b; changed = True; patched += 1
                   if changed:
-                      new_parts.append(args_str[prev:])
-                      out.append(src[last:open_idx + 1])
-                      out.append(''.join(new_parts))
+                      parts.append(src[prev:close_idx])
+                      out.append(src[last:m.end()] + ''.join(parts))
                       last = close_idx
               out.append(src[last:])
               return ''.join(out), patched
 
           total = 0
           for kt in sorted(pathlib.Path('app/src/main').rglob('*.kt')):
-              text = kt.read_text(encoding='utf-8')
-              fixed, count = patch_kotlin(text)
-              if count:
+              fixed, cnt = patch_kotlin(kt.read_text(encoding='utf-8'))
+              if cnt:
                   kt.write_text(fixed, encoding='utf-8')
-                  print(f'Patched {count} Lazy key(s) in {kt}')
-                  total += count
+                  print(f'Patched {cnt} key(s) in {kt}')
+                  total += cnt
           print(f'Total Lazy keys neutralized: {total}')
           PYFIX
 
@@ -349,41 +266,8 @@ jobs:
       - name: Verify or build Ludashi Steam launcher
         run: bash .github/scripts/prepare-steam-launcher.sh
 
-      - name: Test native Steam client
-        if: matrix.name == 'cmod'
-        run: cargo test --locked --manifest-path app/src/main/cpp/ludashi-steam-client/rust/Cargo.toml
-
       - name: Download verified Gradle distribution with fallback
         run: bash .github/scripts/prepare-gradle.sh
-
-      - name: Test content-aware delta generator
-        if: matrix.name == 'cmod'
-        run: python3 app/src/main/scripts/test_content_apk_delta.py
-
-      # Temporarily disabled while updating drifted Robolectric unit tests after the 5.1 port.
-      - name: Restore Robolectric SDK cache
-        if: false && matrix.name == 'cmod'
-        id: robolectric-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('.github/scripts/prepare-robolectric.sh', 'app/build.gradle') }}
-      - name: Prepare Robolectric SDK
-        if: false && matrix.name == 'cmod'
-        run: bash .github/scripts/prepare-robolectric.sh
-      - name: Save Robolectric SDK cache
-        if: false && matrix.name == 'cmod' && steps.robolectric-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.m2/repository/org/robolectric/android-all-instrumented
-          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('.github/scripts/prepare-robolectric.sh', 'app/build.gradle') }}
-      - name: Run Android tests
-        if: false && matrix.name == 'cmod'
-        run: >-
-          bash gradlew testDebugUnitTest --no-daemon --max-workers=2
-          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
-          -Pkotlin.compiler.execution.strategy=in-process
-          --no-configuration-cache --stacktrace
 
       - name: Build signed release APK
         run: >-
@@ -414,4 +298,27 @@ jobs:
           EXPECTED_APP_ID: ${{ matrix.appId }}
         run: |
           set -euo pipefail
-          apk=app/build/outputs/ap
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/release-cert.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | awk 'NR == 1' > "$RUNNER_TEMP/release-package.txt"
+          python3 - "$RUNNER_TEMP" <<'PYVERIFY'
+          import os, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          expected_app_id = os.environ['EXPECTED_APP_ID']
+          certificate = re.search(r'Signer #1 certificate SHA-256 digest: (\S+)', (root / 'release-cert.txt').read_text()).group(1)
+          print('Fork certificate SHA-256:', certificate)
+          package = (root / 'release-package.txt').read_text()
+          assert re.search(r"name='([^']+)'", package).group(1) == expected_app_id, f'Application ID mismatch (expected {expected_app_id})'
+          assert int(re.search(r"versionCode='(\d+)'", package).group(1)) > 29, 'Release versionCode must increase'
+          assert re.search(r"versionName='([^']+)'", package).group(1) == '5.1', 'Unexpected release version'
+          print('Package verified:', expected_app_id)
+          PYVERIFY
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winlator-Ludashi-5.0-${{ github.run_number }}-r${{ github.run_attempt }}${{ matrix.suffix }}
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
